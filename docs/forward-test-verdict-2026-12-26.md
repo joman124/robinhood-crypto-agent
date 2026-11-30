@@ -55,6 +55,9 @@ path that sends real orders, so it is the owner's step, not an agent's. Until
 then, Decision 3's "start accepting" cannot work, and PR #45's retests
 (its steps 3 to 5, checklist "after #45 merges") cannot be run meaningfully.
 
+The exact steps, checks and rollback for that update are in
+`docs/update-run-checkout.md`.
+
 ## 2. Where the test stands (2026-11-29 close)
 
 | Measure | Value (2026-11-22 sheet → now) |
