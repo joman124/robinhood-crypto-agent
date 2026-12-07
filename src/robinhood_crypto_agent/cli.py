@@ -47,8 +47,8 @@ from . import reports
 from . import runner as runner_mod
 from . import shadow as shadow_mod
 from . import summary as summary_mod
-from . import verdict as verdict_mod
 from . import timemachine as timemachine_mod
+from . import verdict as verdict_mod
 from .agent import Agent, MarketState, split_rules
 from .audit import AuditLog, day_from
 from .bootstrap import fetch_coinbase_history
