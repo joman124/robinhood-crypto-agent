@@ -32,7 +32,7 @@ import json
 import logging
 import os
 import sys
-from datetime import timedelta
+from datetime import date, timedelta
 from decimal import Decimal
 from pathlib import Path
 from typing import Any, Sequence
@@ -47,6 +47,7 @@ from . import reports
 from . import runner as runner_mod
 from . import shadow as shadow_mod
 from . import summary as summary_mod
+from . import verdict as verdict_mod
 from . import timemachine as timemachine_mod
 from .agent import Agent, MarketState, split_rules
 from .audit import AuditLog, day_from
@@ -1543,6 +1544,17 @@ def cmd_report(args: argparse.Namespace) -> int:
     return EXIT_OK
 
 
+def cmd_verdict(args: argparse.Namespace) -> int:
+    """The exit criteria as of a close, read from the log -- no network, no writes."""
+    config = load_config(args.config_dir, data_dir=args.data_dir)
+    try:
+        as_of = date.fromisoformat(args.as_of) if args.as_of else latest_close(utcnow()).date()
+    except ValueError as exc:
+        raise AgentError(f"--as-of wants a date like 2026-12-26, not {args.as_of!r}") from exc
+    print(verdict_mod.render(config, AuditLog(config.audit_path), as_of))
+    return EXIT_OK
+
+
 def cmd_timemachine(args: argparse.Namespace) -> int:
     """A breakout entry's odds, or the forward test's, replayed on past days."""
     config = load_config(args.config_dir, data_dir=args.data_dir)
@@ -1767,6 +1779,17 @@ def build_parser() -> argparse.ArgumentParser:
         help="the forward test at a glance, read from the log (no price fetch, no broker)",
     )
     report.set_defaults(func=cmd_report)
+
+    verdict = sub.add_parser(
+        "verdict",
+        help="the forward test's exit criteria as of a close: met, not met or too early "
+        "(read-only, no price fetch)",
+    )
+    verdict.add_argument(
+        "--as-of", default=None,
+        help="the last close to count, YYYY-MM-DD (default: the last UTC close)",
+    )
+    verdict.set_defaults(func=cmd_verdict)
 
     machine = sub.add_parser(
         "timemachine",

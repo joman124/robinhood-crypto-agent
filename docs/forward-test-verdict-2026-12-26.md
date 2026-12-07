@@ -11,7 +11,19 @@ and a read-only pass over `data/audit_log.jsonl` and `data/market_state.json`
 (the PR #44 §6 script). No order was placed, approved or previewed, no
 RobinHood tool was called, and no tolerance, config or dashboard was touched.
 
-**On 2026-12-27, re-run `rhca shadow` and update the figures in §2–§5.** They
+**On 2026-12-27, run one command first:**
+
+```
+rhca verdict --as-of 2026-12-26
+```
+
+It reads the history `rhca run` already wrote (no price fetch, no order, no
+write) and prints on one screen the closes against 90 and 180, paper P&L and
+drawdown, how every proposal ended, the closes the loop missed, and one line
+per exit criterion saying MET, NOT MET or TOO EARLY. The faithful check comes
+from `data/shadow.json` when that file is for the 2026-12-26 close; if not, the
+line says NOT JUDGED and `rhca shadow` decides it. Then re-run `rhca shadow` and
+update the figures in §2–§5. They
 stop at the **2026-11-29 close (close 63 of 90)**, so 27 closes are still to
 come. The branch in §5 is settled. The bar checks are not final until close 90.
 

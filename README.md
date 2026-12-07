@@ -162,6 +162,11 @@ rhca shadow
 # paper P&L, max drawdown, an ASCII equity curve, and proposals/pass-rate by coin
 rhca report
 
+# The exit criteria as of a close, read from the log: closes vs 90/180, paper
+# P&L, how each proposal ended, missed closes, and met / not met / too early
+# per criterion (docs/forward-test-exit-criteria.md). Decides nothing.
+rhca verdict --as-of 2026-12-26
+
 # The Time Machine: a breakout entry's odds, replayed on the coin's own past
 # days beside the rule's real record on it; or the forward test's odds of its
 # 3 priced fills (docs/timemachine.md). Never proposes.
