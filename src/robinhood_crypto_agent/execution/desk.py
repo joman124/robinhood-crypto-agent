@@ -200,7 +200,7 @@ class OrderDesk:
                     "this proposal is over an hour old, so the split no longer wants it "
                     "(it re-proposes a trade every hour while it does)"
                 )
-            working = self._check_book(record, proposal)
+            working = check_book(self.config, self.audit, record, proposal)
             quote = self._quote(proposal.symbol)
             self.gate.clear(
                 proposal,
@@ -210,7 +210,7 @@ class OrderDesk:
                 allow_override=False,
             )
             if proposal.side is Side.BUY:
-                self._check_daily_notional(proposal.notional, working)
+                check_daily_notional(self.config, self.audit, proposal.notional, working)
             body = api_order_body(
                 proposal, tranche_index=TRANCHE, constraints=self.pairs().get(proposal.symbol)
             )
@@ -263,52 +263,6 @@ class OrderDesk:
         if quote is None:
             raise AgentError(f"Robinhood returned no quote for {symbol}")
         return quote
-
-    def _check_book(self, record: dict[str, Any], proposal: Proposal) -> Decimal:
-        """What the split's books allow, rebuilt from the audit log: no second
-        order on a coin and sleeve while one is working, no sell beyond what
-        the short-term sleeve holds (never the long-term sleeve's coins, never
-        the owner's own), no entry into a coin already held, no buy past the
-        sleeve's cash. Returns the dollars working orders still have out."""
-        info = split_info(record)
-        if info is None:
-            raise AgentError("not a split proposal")
-        settings = self.config.strategy
-        book = split_book(
-            self.audit,
-            long_capital=settings.split_long_capital,
-            short_capital=settings.split_short_capital,
-        )
-        sleeve = book.sleeve(info.sleeve)
-        holding = sleeve.holding(info.symbol)
-        if holding.open_buy or holding.open_sell:
-            raise AgentError(f"an order for {info.symbol} in the {info.sleeve} sleeve is working")
-        if proposal.side is Side.SELL:
-            if info.sleeve != SHORT_TERM or holding.quantity < proposal.quantity:
-                raise AgentError(
-                    f"the short-term sleeve holds {format_decimal(holding.quantity)} "
-                    f"{info.symbol}, less than this sell"
-                )
-        else:
-            if info.rule == RULE_ENTRY and holding.held:
-                raise AgentError(f"the short-term sleeve already holds {info.symbol}")
-            if sleeve.cash < proposal.notional:
-                raise AgentError(
-                    f"the {info.sleeve} sleeve has ${round_money(sleeve.cash)}, "
-                    f"less than this ${round_money(proposal.notional)}"
-                )
-        return book.long.committed + book.short.committed
-
-    def _check_daily_notional(self, notional: Decimal, working: Decimal) -> None:
-        """Re-checked here: another order may have filled, or still be working,
-        since the proposal was risk-checked."""
-        cap = self.config.risk.max_daily_notional_usd
-        used = self.audit.daily_activity().executed_notional + working
-        if used + notional > cap:
-            raise AgentError(
-                f"${round_money(used)} traded or working today; this "
-                f"${round_money(notional)} would pass the ${cap} daily cap"
-            )
 
     def _handled(self) -> set[tuple[str, str]]:
         return {
@@ -442,6 +396,58 @@ def _record(
         overridden=overridden,
         raw_response=raw,
     )
+
+
+def check_book(
+    config: AgentConfig, audit: AuditLog, record: dict[str, Any], proposal: Proposal
+) -> Decimal:
+    """What the split's books allow, rebuilt from the audit log: no second
+    order on a coin and sleeve while one is working, no sell beyond what
+    the short-term sleeve holds (never the long-term sleeve's coins, never
+    the owner's own), no entry into a coin already held, no buy past the
+    sleeve's cash. Returns the dollars working orders still have out."""
+    info = split_info(record)
+    if info is None:
+        raise AgentError("not a split proposal")
+    settings = config.strategy
+    book = split_book(
+        audit,
+        long_capital=settings.split_long_capital,
+        short_capital=settings.split_short_capital,
+    )
+    sleeve = book.sleeve(info.sleeve)
+    holding = sleeve.holding(info.symbol)
+    if holding.open_buy or holding.open_sell:
+        raise AgentError(f"an order for {info.symbol} in the {info.sleeve} sleeve is working")
+    if proposal.side is Side.SELL:
+        if info.sleeve != SHORT_TERM or holding.quantity < proposal.quantity:
+            raise AgentError(
+                f"the short-term sleeve holds {format_decimal(holding.quantity)} "
+                f"{info.symbol}, less than this sell"
+            )
+    else:
+        if info.rule == RULE_ENTRY and holding.held:
+            raise AgentError(f"the short-term sleeve already holds {info.symbol}")
+        if sleeve.cash < proposal.notional:
+            raise AgentError(
+                f"the {info.sleeve} sleeve has ${round_money(sleeve.cash)}, "
+                f"less than this ${round_money(proposal.notional)}"
+            )
+    return book.long.committed + book.short.committed
+
+
+def check_daily_notional(
+    config: AgentConfig, audit: AuditLog, notional: Decimal, working: Decimal
+) -> None:
+    """Re-checked at send time: another order may have filled, or still be
+    working, since the proposal was risk-checked."""
+    cap = config.risk.max_daily_notional_usd
+    used = audit.daily_activity().executed_notional + working
+    if used + notional > cap:
+        raise AgentError(
+            f"${round_money(used)} traded or working today; this "
+            f"${round_money(notional)} would pass the ${cap} daily cap"
+        )
 
 
 def latest_for_slot(audit: AuditLog, record: dict[str, Any]) -> str:

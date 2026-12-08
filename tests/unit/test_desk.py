@@ -234,7 +234,7 @@ class TestRefusals:
     def test_the_daily_cap_counts_orders_still_working(self, config, broker):
         cap = config.risk.max_daily_notional_usd
         with pytest.raises(AgentError, match="traded or working"):
-            desk(config, broker)._check_daily_notional(Decimal("10"), cap - Decimal("5"))
+            desk_mod.check_daily_notional(config, desk(config, broker).audit, Decimal("10"), cap - Decimal("5"))
 
     def test_the_gate_refuses_a_second_order_while_the_first_is_working(
         self, config, proposed, broker, audit
