@@ -1,24 +1,51 @@
-# Updating the `rhca run` checkout to the merged ask-to-ask gate
+# Updating the `rhca run` checkout to merged main
 
 One sitting, about 20 minutes, before 2026-12-27. This is the owner's step:
 it changes the code on the path that sends real orders, so no agent does it.
+
+**Your last steps, in order** (refreshed 2026-12-08, t408):
+
+1. Pull `main` into the run checkout: §1 read-only checks, then §2.
+2. Restart the loop: the `Start-ScheduledTask` line at the end of §2.
+3. Confirm on the running code: §3, including the `checkout`, `drift gate`,
+   `rhca verdict` and `rhca approve` checks.
+
+Nothing is left to merge first. The three PRs that close the approve gap
+all merged on 2026-12-08 in the verified order **#49, #50, #51** (they
+landed #51 06:48, #50 06:49, #49 06:49 UTC), and CI passed on the result,
+`cd9dcd8`. On that tree, 648 tests pass and ruff is clean. Until you pull,
+none of them is live: the checkout still runs `96c6260`.
 
 **Why.** PR #45 (merged 2026-11-27) makes the drift gate compare a buy with the
 live **ask** and a sell with the live **bid**, via `Quote.price_for(side)`,
 with the tolerance still 0.5%. But `rhca run`, its order desk, the dashboard
 payload and the `rhca` CLI all run from an editable install of
 `C:\Projects\robinhood-crypto-agent\robinhood-crypto-agent`, and that checkout
-is at `96c6260` (2026-11-03): **20 commits behind `origin/main`** on
-2026-11-30 (18 before #46 and #47 merged). So the old ask-vs-mid gate is what
-runs, and it refuses every fresh buy (verdict sheet §1.1,
-`docs/forward-test-verdict-2026-12-26.md`).
+is at `96c6260` (2026-11-03): **29 commits behind `origin/main`** on
+2026-12-08 (20 on 2026-11-30, before #48-#51 merged). So the old ask-vs-mid
+gate is what runs, and it refuses every fresh buy (verdict sheet §1.1,
+`docs/forward-test-verdict-2026-12-26.md`). Since 2026-12-08, main also has:
+
+- **#49**: `rhca status` prints a `checkout` line (how far this checkout is
+  behind `origin/main`) and a `drift gate` line (ask-to-ask or ask-vs-mid).
+- **#50**: `rhca verdict`, the forward test's exit criteria as of any close,
+  read-only.
+- **#51**: `rhca approve` refuses what the order desk refuses: superseded,
+  over-age and dashboard-declined proposals, a stale cached quote, a split
+  book conflict and the daily cap. Until it is pulled, `rhca approve` still
+  skips those checks.
 
 **What the update changes.** Python only: `execution/gate.py`,
 `dashboard.py` (`_drift`), `models.py` (`Quote.price_for`), `cli.py`
-(`rhca approve` refuses superseded ids and ids over 75 minutes old; new
-`rhca timemachine`), `execution/desk.py` (a helper moved), `shadow.py`, plus
-docs, skills and tests. No dependency changes, so no `pip install`. No limit
-changes: `config/risk_limits.yaml` differs only in comments. Nothing under
+(`rhca approve` refuses superseded, over-age and declined ids and runs the
+desk's quote-age, book and daily-cap checks; new `rhca timemachine` and
+`rhca verdict`), `checkout.py` (new), `execution/desk.py` (a helper moved),
+`shadow.py`, plus docs, skills and tests. No dependency changes, so no
+`pip install`. No limit changes: `config/risk_limits.yaml` differs only in
+comments, and so do `pyproject.toml`, `scripts/run-forever.cmd` and
+`scripts/install-boot-task.ps1`. `run-forever.cmd` changes, so stop the loop
+before the merge (§2 does): Windows reads a running batch file line by line,
+and editing it under a live loop can run a half line. Nothing under
 `data/` or `.env` is tracked, so the audit log, keys and kill switch are not
 touched. The Vercel dashboard needs nothing: it already deploys from `main`,
 and no file under `dashboard/` changed.
@@ -42,8 +69,8 @@ git branch --show-current                  # must print: main
 git rev-parse --short HEAD                 # expect 96c6260 -- write it down: it is the rollback point
 git fetch origin                           # updates remote refs only, not your files
 git rev-list --count origin/main..HEAD     # must print 0: no local commits to lose
-git rev-list --count HEAD..origin/main     # 20 on 2026-11-30 (more if PRs merged since)
-git log --oneline HEAD..origin/main        # read the list; it must include 0acff01 (PR #45)
+git rev-list --count HEAD..origin/main     # 29 on 2026-12-08 (more if PRs merged since)
+git log --oneline HEAD..origin/main        # must include 0acff01 (#45), cd9dcd8 (#49), c426bde (#50), ac91c53 (#51)
 .venv\Scripts\rhca status                  # loop RUNNING; kill switch NOT engaged
 ```
 
@@ -72,6 +99,23 @@ Wait two minutes, then:
 .venv\Scripts\rhca status                  # loop RUNNING again, heartbeat fresh, kill switch as before
 (Get-Process -Id (Get-Content data\heartbeat.json | ConvertFrom-Json).pid).StartTime   # after the merge, not 2026-11-14
 ```
+
+The two new status lines must read:
+
+```
+checkout       : HEAD cd9dcd8; up to date with origin/main as of the last fetch
+drift gate     : installed _check_drift compares ask-to-ask
+```
+
+(a later HEAD is fine if PRs merged after 2026-12-08; "behind" or
+"ask-vs-mid" means the pull did not take). Then:
+
+```powershell
+.venv\Scripts\rhca verdict                 # prints the FORWARD TEST VERDICT sheet; read-only
+.venv\Scripts\python -c "import robinhood_crypto_agent.cli as c; print('approve has desk checks:', hasattr(c, '_refuse_what_the_desk_would') and hasattr(c, '_refuse_stale'))"
+```
+
+Expect the verdict sheet (closes, fills, the criteria) and `True`.
 
 The installed package is the checkout, and both measures read the side's price:
 
@@ -125,8 +169,8 @@ these on the proposal you are about to accept:
   the desk has no cancel. Cancel in the Robinhood app if needed.
 - **Accept on the dashboard, by typing the id.** Do not use `rhca approve` or
   the MCP order tools for split orders: the MCP tools reach the Agentic
-  account, and PR #45's "not in this PR" list leaves `rhca approve` without
-  the quote-age, split-book, daily-cap and dashboard-decline checks.
+  account. (Since #51, `rhca approve` does refuse what the desk refuses, but
+  only once this update is pulled, and it is still not the split's path.)
 - **Optional, for the record:** add the written confirmation the verdict
   sheet §1 still lists as missing (that ask-to-ask corrects the measure and
   does not widen the tolerance) as a comment on PR #45.
