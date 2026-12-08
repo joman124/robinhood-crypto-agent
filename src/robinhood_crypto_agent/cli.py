@@ -49,16 +49,17 @@ from . import shadow as shadow_mod
 from . import summary as summary_mod
 from . import timemachine as timemachine_mod
 from .agent import Agent, MarketState, split_rules
-from .audit import AuditLog, day_from
+from .audit import KIND_NOTE, AuditLog, day_from
 from .bootstrap import fetch_coinbase_history
 from .config import AgentConfig, load_config
 from .daily import DailyBars, latest_close
+from .decisions import DecisionKind, decision_from_dict
 from .errors import AgentError
-from .execution.desk import MAX_PROPOSAL_AGE, latest_for_slot
+from .execution.desk import MAX_PROPOSAL_AGE, check_book, check_daily_notional, latest_for_slot
 from .execution.gate import ApprovalGate
 from .execution.kill_switch import REASON_DAILY_LOSS, REASON_MANUAL, KillSwitch
 from .execution.orders import build_plan_requests
-from .ledger import Holding, split_book
+from .ledger import Holding, split_book, split_info
 from .mcp.contract import CRYPTO_TOOLS, TOOL_CONTRACTS, validate_crypto_order_args
 from .mcp.parse import (
     parse_accounts,
@@ -68,7 +69,7 @@ from .mcp.parse import (
     parse_quotes,
     unwrap_results,
 )
-from .models import Candle, PairConstraints, parse_timestamp, utcnow
+from .models import Candle, PairConstraints, Side, parse_timestamp, utcnow
 from .numeric import format_decimal, round_money, to_decimal
 from .outcomes import DEFAULT_HORIZON_BARS, DEFAULT_HURDLE_PCT
 from .robinhood import API_KEY_ENV as ROBINHOOD_KEY_ENV
@@ -664,7 +665,8 @@ def _pair_constraints(state: StateCache, symbol: str) -> PairConstraints | None:
 
 
 def _refuse_stale(audit: AuditLog, proposal) -> None:
-    """The order desk's superseded and age checks, for the terminal path.
+    """The order desk's superseded and age checks, and a dashboard decline,
+    for the terminal path.
 
     Without them `rhca approve` took any id in the audit log, however old,
     and an old id is where a wrong approval comes from
@@ -684,6 +686,55 @@ def _refuse_stale(audit: AuditLog, proposal) -> None:
             f"old, past the {MAX_PROPOSAL_AGE.total_seconds() / 60:.0f} the order desk "
             "allows. Run `rhca analyze` for a fresh proposal and approve that one."
         )
+    decision = dashboard_mod.latest_decision_for(_noted_decisions(audit), proposal.proposal_id)
+    if decision is not None and decision.kind is DecisionKind.DECLINE:
+        raise AgentError(
+            f"proposal {proposal.proposal_id} was declined on the dashboard at "
+            f"{decision.decided_at.isoformat()}, and the order desk never sends a declined "
+            "proposal. Accept it there first if you have changed your mind."
+        )
+
+
+def _noted_decisions(audit: AuditLog):
+    """The dashboard decisions `rhca dashboard-sync` has noted in the audit log.
+
+    ponytail: offline, so a decline made since the last sync is not seen. The
+    loop syncs every cycle; run `rhca dashboard-sync` first to be sure.
+    """
+    decisions = []
+    for note in audit.events(kind=KIND_NOTE):
+        if isinstance(note.get("decision"), dict):
+            try:
+                decisions.append(decision_from_dict(note["decision"]))
+            except AgentError:
+                continue
+    return decisions
+
+
+def _refuse_what_the_desk_would(config: AgentConfig, audit: AuditLog, proposal, live) -> None:
+    """The desk's quote-age, split-book and daily-cap checks, on the quote
+    `rhca approve` was given. The desk fetches its quote fresh each time; a
+    quote passed in, or cached, must be as fresh as the risk engine requires."""
+    age = (utcnow() - live.observed_at).total_seconds()
+    cap = config.risk.max_quote_age_seconds
+    if age > cap:
+        raise AgentError(
+            f"the {proposal.symbol} quote is {age:.0f}s old (limit {cap}s). Re-fetch "
+            "get_crypto_quotes and pass it with --quote."
+        )
+    record = audit.find_proposal(proposal.proposal_id) or {}
+    if split_info(record) is not None:
+        working = check_book(config, audit, record, proposal)
+    else:
+        settings = config.strategy
+        book = split_book(
+            audit,
+            long_capital=settings.split_long_capital,
+            short_capital=settings.split_short_capital,
+        )
+        working = book.long.committed + book.short.committed
+    if proposal.side is Side.BUY:
+        check_daily_notional(config, audit, proposal.notional, working)
 
 
 def cmd_approve(args: argparse.Namespace) -> int:
@@ -701,6 +752,7 @@ def cmd_approve(args: argparse.Namespace) -> int:
             f"no live quote for {proposal.symbol}. Re-fetch get_crypto_quotes and pass "
             "it with --quote so the price can be re-checked before submitting."
         )
+    _refuse_what_the_desk_would(config, audit, proposal, live)
 
     gate = ApprovalGate(config, kill_switch=KillSwitch(config.kill_switch_path), audit=audit)
     authorization = gate.authorize(

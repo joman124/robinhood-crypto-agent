@@ -18,7 +18,10 @@ from robinhood_crypto_agent import cli as cli_mod
 from robinhood_crypto_agent.audit import AuditLog
 from robinhood_crypto_agent.cli import EXIT_BLOCKED, EXIT_ERROR, EXIT_OK, main
 from robinhood_crypto_agent.daily import latest_close
+from robinhood_crypto_agent.decisions import Decision, DecisionKind
 from robinhood_crypto_agent.execution.kill_switch import KillSwitch
+from robinhood_crypto_agent.ledger import split_info
+from robinhood_crypto_agent.models import ExecutionRecord, Side, utcnow
 from tests.conftest import FakeCoinbaseDaily
 
 
@@ -332,6 +335,140 @@ def test_approve_still_takes_the_newest_fresh_proposal(workspace, capsys):
     workspace.bootstrap()
     proposal_id = workspace.first_proposal_id(capsys)
     assert _approve(workspace, proposal_id) == EXIT_OK
+
+
+# -- the desk's refusals, on `rhca approve` (t399) ---------------------------
+#
+# Each approves against a quote at the spread Robinhood really quotes (the
+# ``wide_quote`` fixture's 1.9% of the mark), with the ask where the proposal
+# priced it -- so the drift gate passes and only the check under test refuses.
+
+
+def _approve_wide(workspace, proposal_id, *, age=timedelta(0)):
+    ask = Decimal(f"{workspace.reference_price * 1.001:.2f}")
+    mark = ask / Decimal("1.0095")
+    payload = envelope(
+        [
+            {
+                "symbol": "BTCUSD",
+                "bid_price": f"{ask - mark * Decimal('0.019'):.2f}",
+                "ask_price": f"{ask}",
+                "mark_price": f"{mark:.2f}",
+                "updated_at": (datetime.now(timezone.utc) - age).isoformat(),
+            }
+        ]
+    )
+    path = workspace.root / "wide_spread_quotes.json"
+    path.write_text(json.dumps(payload))
+    return workspace.run(
+        "approve", proposal_id, "--approval", f"execute {proposal_id}", "--quote", str(path)
+    )
+
+
+def _execution(proposal_id, *, state, notional, symbol="BTC-USD"):
+    return ExecutionRecord(
+        proposal_id=proposal_id,
+        symbol=symbol,
+        side=Side.BUY,
+        recorded_at=utcnow(),
+        requested_quantity=Decimal("0.001"),
+        filled_quantity=Decimal("0.001") if state == "filled" else Decimal(0),
+        notional=notional,
+        order_id="order-1",
+        state=state,
+        ref_id="ref-1",
+        tranche_index=0,
+        overridden=False,
+        raw_response={},
+    )
+
+
+def test_wide_spread_quote_alone_does_not_refuse(workspace, capsys):
+    """The baseline the refusals below are measured from."""
+    workspace.bootstrap()
+    proposal_id = workspace.first_proposal_id(capsys)
+    assert _approve_wide(workspace, proposal_id) == EXIT_OK
+
+
+def test_approve_refuses_superseded_at_a_wide_spread(workspace, capsys):
+    workspace.bootstrap()
+    old_id = workspace.first_proposal_id(capsys)
+    record = workspace.audit.find_proposal(old_id)
+    newer = {k: v for k, v in record.items() if k not in ("kind", "recorded_at")}
+    workspace.audit.append("proposal", {**newer, "proposal_id": "e" * 12})
+
+    assert _approve_wide(workspace, old_id) == EXIT_ERROR
+    assert f"superseded by {'e' * 12}" in capsys.readouterr().err
+
+
+def test_approve_refuses_an_old_proposal_at_a_wide_spread(workspace, capsys, monkeypatch):
+    workspace.bootstrap()
+    proposal_id = workspace.first_proposal_id(capsys)
+    later = cli_mod.utcnow() + timedelta(minutes=76)
+    monkeypatch.setattr(cli_mod, "utcnow", lambda: later)
+
+    assert _approve_wide(workspace, proposal_id) == EXIT_ERROR
+    assert "past the 75 the order desk allows" in capsys.readouterr().err
+
+
+def test_approve_refuses_a_proposal_declined_on_the_dashboard(workspace, capsys):
+    workspace.bootstrap()
+    proposal_id = workspace.first_proposal_id(capsys)
+    decline = Decision(proposal_id, DecisionKind.DECLINE, utcnow())
+    workspace.audit.append("note", {"message": "dashboard decision", "decision": decline.to_dict()})
+
+    assert _approve_wide(workspace, proposal_id) == EXIT_ERROR
+    assert "declined on the dashboard" in capsys.readouterr().err
+
+
+def test_a_later_accept_on_the_dashboard_lifts_the_decline(workspace, capsys):
+    workspace.bootstrap()
+    proposal_id = workspace.first_proposal_id(capsys)
+    now = utcnow()
+    for kind, at in ((DecisionKind.DECLINE, now - timedelta(minutes=2)), (DecisionKind.ACCEPT, now)):
+        decision = Decision(proposal_id, kind, at)
+        workspace.audit.append("note", {"message": "dashboard decision", "decision": decision.to_dict()})
+
+    assert _approve_wide(workspace, proposal_id) == EXIT_OK
+
+
+def test_approve_refuses_a_stale_quote(workspace, capsys):
+    workspace.bootstrap()
+    proposal_id = workspace.first_proposal_id(capsys)
+    config = cli_mod.load_config(workspace.config_dir, data_dir=workspace.data_dir)
+    stale = timedelta(seconds=config.risk.max_quote_age_seconds + 60)
+
+    assert _approve_wide(workspace, proposal_id, age=stale) == EXIT_ERROR
+    err = capsys.readouterr().err
+    assert f"(limit {config.risk.max_quote_age_seconds}s)" in err and "Re-fetch" in err
+
+
+def test_approve_refuses_a_buy_past_its_sleeves_cash(workspace, capsys):
+    """Another coin's fill in the same sleeve spent its cash. The gate alone
+    never sees that: it checks only this proposal's own fills."""
+    workspace.bootstrap()
+    proposal_id = workspace.first_proposal_id(capsys)
+    record = workspace.audit.find_proposal(proposal_id)
+    assert split_info(record) is not None
+    other = {k: v for k, v in record.items() if k not in ("kind", "recorded_at")}
+    workspace.audit.append("proposal", {**other, "proposal_id": "c" * 12, "symbol": "ETH-USD"})
+    workspace.audit.record_execution(
+        _execution("c" * 12, state="filled", notional=Decimal("250"), symbol="ETH-USD")
+    )
+
+    assert _approve_wide(workspace, proposal_id) == EXIT_ERROR
+    assert "sleeve has $0.00" in capsys.readouterr().err
+
+
+def test_approve_refuses_a_buy_past_the_daily_cap(workspace, capsys):
+    workspace.bootstrap()
+    proposal_id = workspace.first_proposal_id(capsys)
+    workspace.audit.record_execution(
+        _execution("d" * 12, state="filled", notional=Decimal("999"))
+    )
+
+    assert _approve_wide(workspace, proposal_id) == EXIT_ERROR
+    assert "daily cap" in capsys.readouterr().err
 
 
 def test_kill_switch_blocks_approval_then_releases(workspace, capsys):
