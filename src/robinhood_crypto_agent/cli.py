@@ -39,6 +39,7 @@ from typing import Any, Sequence
 
 from . import backtest as backtest_mod
 from . import candidate_backtest as candidates_bt
+from . import checkout as checkout_mod
 from . import dashboard as dashboard_mod
 from . import files as files_mod
 from . import portfolio_backtest as portfolio_mod
@@ -247,6 +248,8 @@ def cmd_status(args: argparse.Namespace) -> int:
         )
     )
     print(kill_switch.state().describe())
+    for line in checkout_mod.describe_checkout():
+        print(line)
     print()
     print(activity.describe())
     limits = config.risk
