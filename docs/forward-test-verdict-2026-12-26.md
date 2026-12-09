@@ -1,92 +1,112 @@
 # Forward-test verdict sheet: the 2026-12-26 close
 
-First prepared 2026-11-22 (PR #42). **Refreshed 2026-11-30 (t327)** after the
-ask-to-ask drift gate (PR #45) merged, so the owner has one current page:
-what is decided, what is still open, and the fill numbers as they stand.
+First prepared 2026-11-22 (PR #42), refreshed 2026-11-30 (t327, PR #47).
+**Refreshed again 2026-12-09 (t430)** now that `rhca verdict` (PR #50), the
+`rhca status` staleness line (PR #49) and `rhca approve`'s desk checks (PR #51)
+are on `main`. The figures stop at the **2026-12-08 close: close 72 of 90**,
+18 still to come. The owner's decisions due 2026-12-27 are the table in §7.
 
-Everything below comes from read-only commands run on 2026-11-30 around
-02:20 UTC against the live data in the `rhca run` checkout: `rhca shadow`
-(replays Coinbase daily closes, no `--backfill`, writes nothing), `rhca status`,
-and a read-only pass over `data/audit_log.jsonl` and `data/market_state.json`
-(the PR #44 §6 script). No order was placed, approved or previewed, no
-RobinHood tool was called, and no tolerance, config or dashboard was touched.
+> **The live checkout is still behind `origin/main`.** On 2026-12-09 at
+> 19:21 UTC the `rhca run` checkout
+> (`C:\Projects\robinhood-crypto-agent\robinhood-crypto-agent`) was at
+> `96c6260` (PR #38, 2026-11-03), **31 commits behind `origin/main`**. Its
+> installed drift gate still compares the proposal's ask with the live mid, and
+> the loop process has run since 2026-11-14 00:47 UTC. None of PRs #45, #49,
+> #50 or #51 is live yet. The pull and restart steps are in
+> `docs/update-run-checkout.md` (refreshed by PR #52). They are the owner's
+> steps: they change the code on the one path that sends real orders.
 
-**On 2026-12-27, run one command first:**
+No order was placed, approved or previewed for this sheet, no RobinHood tool
+was called, and nothing in the live checkout was pulled, restarted or edited.
+
+## 0. How to reproduce every number here
+
+The installed `rhca` in the live checkout has no `verdict` command yet (it
+predates PR #50). So both commands were run with `origin/main`'s code from a
+scratch worktree, against the live checkout's config and data, with the live
+checkout's own Python. Neither writes anything: `verdict` reads the audit log
+only, and `shadow` without `--backfill` writes nothing (checked: the
+`data/shadow.json` timestamp was unchanged after the run).
+
+From a worktree of `origin/main` at `d585d0b` or later, in Git Bash:
 
 ```
-rhca verdict --as-of 2026-12-26
+LIVE=/c/Projects/robinhood-crypto-agent/robinhood-crypto-agent
+PYTHONPATH=$PWD/src $LIVE/.venv/Scripts/python.exe -m robinhood_crypto_agent.cli \
+  --config-dir $LIVE/config --data-dir $LIVE/data verdict --as-of 2026-12-08
+PYTHONPATH=$PWD/src $LIVE/.venv/Scripts/python.exe -m robinhood_crypto_agent.cli \
+  --config-dir $LIVE/config --data-dir $LIVE/data shadow
 ```
 
-It reads the history `rhca run` already wrote (no price fetch, no order, no
-write) and prints on one screen the closes against 90 and 180, paper P&L and
-drawdown, how every proposal ended, the closes the loop missed, and one line
-per exit criterion saying MET, NOT MET or TOO EARLY. The faithful check comes
-from `data/shadow.json` when that file is for the 2026-12-26 close; if not, the
-line says NOT JUDGED and `rhca shadow` decides it. Then re-run `rhca shadow` and
-update the figures in §2–§5. They
-stop at the **2026-11-29 close (close 63 of 90)**, so 27 closes are still to
-come. The branch in §5 is settled. The bar checks are not final until close 90.
+Once the owner has pulled `main` into the live checkout, the same two commands
+are just `rhca verdict --as-of 2026-12-08` and `rhca shadow`.
 
-## 1. What is settled and what is open (2026-11-30)
+- `rhca verdict --as-of 2026-12-08` reproduces §2 and §5 exactly on any later
+  day.
+- `rhca shadow` always reports through the latest close. Run on 2026-12-09 it
+  ends at the 2026-12-08 close. Run on a later day its totals move on, but the
+  rows for closes up to 12-08 stay the same.
+- The live-proposal and decline counts in §6 come from the audit log:
 
-| Item | Status | Settled by |
-|---|---|---|
-| Which exit-criteria branch applies | **Settled:** score the bar normally at close 90, no extension (§5) | 14 priced fills, well past the floor of 3 |
-| Drift gate: Option A, B or C (PR #44 §5) | **Settled on `main`: Option B.** A buy is measured against the live ask, a sell against the live bid. Tolerance still 0.5% | PR #45, merged 2026-11-27 05:35 UTC by the owner's account |
-| `rhca approve` taking superseded or old ids | **Settled on `main`:** it refuses an id superseded for its slot or more than 75 minutes old | PR #45 |
-| The owner's written confirmation that ask-to-ask corrects the measure and does not widen the tolerance (PR #44 §5.2, checklist step 3) | **Not on record.** PR #45 has no comment from the owner; the merge itself is the only sign | — |
-| **The merged gate running live** | **Open, and the most urgent item.** See §1.1 | — |
-| Decision 1: does the bar pass? | Open until close 90 | — |
-| Decision 2: does a pass with zero breakout trades count for the breakout? | Open, owner's choice | — |
-| Decision 3: start accepting tranches by id, or keep declining | **Open, owner's choice** (§7) | — |
-| Decision 4: missing XRP proposals; missed closes | Open. Both got worse since 11-22 (§6) | — |
-| PR #45's "not in this PR" list: `rhca approve` with a cached quote past 90 s; no check of the split's book, the daily cap or dashboard declines | Open | — |
+```
+$LIVE/.venv/Scripts/python.exe -c "
+import json,sys,collections as C
+p=C.Counter();d=0
+for l in open(sys.argv[1],encoding='utf-8'):
+  r=json.loads(l)
+  if r.get('kind')=='proposal' and r.get('mode')=='live': p[(r['symbol'],r['status'])]+=1
+  if r.get('kind')=='note' and (r.get('decision') or {}).get('decision')=='decline': d+=1
+print(p,'declines',d)" $LIVE/data/audit_log.jsonl
+```
 
-### 1.1 The merged gate is not what `rhca run` is running
+  The loop logs three proposals an hour, so this count grows. Run at
+  2026-12-09 19:2x UTC it read BTC 601, ETH 623, SOL 623, all `proposed`, and
+  14 declines. The as-of-close count is `rhca verdict`'s "proposals" line.
 
-`rhca run`, its order desk, the dashboard payload and the `rhca` CLI all run
-from an editable install of the checkout at
-`C:\Projects\robinhood-crypto-agent\robinhood-crypto-agent`. On 2026-11-30 that
-checkout's `main` is at `96c6260` (PR #38, 2026-11-03), **18 commits behind
-`origin/main`**. Its `execution/gate.py` still compares the live **mark** with
-the proposal's ask. The loop process has been up since 2026-11-14 00:47 UTC.
+- Live checkout state: `git -C $LIVE fetch` then
+  `git -C $LIVE rev-list --count HEAD..origin/main`. The loop's start time is
+  `started_at` in `data/heartbeat.json`.
 
-So today, in practice, **Option A is in force**:
+**Which fill count to trust.** `rhca verdict` reads the audit log only, so it
+sees fills on the closes `rhca run` logged live (18). `rhca shadow` also
+replays the 4 missed closes from Coinbase and finds 2 more fills there (20).
+Take the **fill count from `rhca shadow` (20)** and the **priced fills from the
+log (18)**. The two unpriced fills are the 2026-11-08 ETH and SOL tranches.
 
-- The desk refuses every fresh buy: the three newest proposals read 0.89% to
-  1.02% of drift against the mid (§7), over the 0.5% tolerance.
-- The dashboard's `drift_pct` comes from the same old `dashboard.py`, so the
-  page shows the "price has moved" blocker on those rows.
-- The installed `rhca approve` does **not** have #45's stale-id refusal. At
-  02:18 UTC, 129 old live ids clear drift against the mid. The checklist's
-  warning still holds: do not run `rhca approve` on an old id.
+## 1. What is settled and what is open (2026-12-09)
 
-To make #45 live, the owner pulls `origin/main` into that checkout and restarts
-`rhca run` (the Scheduled Task "rhca run"). That changes the code on the one
-path that sends real orders, so it is the owner's step, not an agent's. Until
-then, Decision 3's "start accepting" cannot work, and PR #45's retests
-(its steps 3 to 5, checklist "after #45 merges") cannot be run meaningfully.
-
-The exact steps, checks and rollback for that update are in
-`docs/update-run-checkout.md`.
-
-## 2. Where the test stands (2026-11-29 close)
-
-| Measure | Value (2026-11-22 sheet → now) |
+| Item | Status |
 |---|---|
-| Closes counted | 55 → **63** of 90, since the 2026-09-28 close. 59 logged live; `rhca run` missed 2026-11-08 to 11-10 and **2026-11-25** |
-| Paper fills | 10 → **16**, all long-term tranches. **14 priced** at a live Robinhood quote, 2 unpriced (the missed 11-08 close) |
+| Which exit-criteria branch applies | **Settled:** score the bar normally at close 90 (§5). 18 priced fills, floor is 3 |
+| Drift gate measure (Option B, ask-to-ask, tolerance still 0.5%) | **Settled on `main`** (PR #45). **Not live** |
+| `rhca approve` refusing stale ids and what the desk would refuse | **Settled on `main`** (PRs #45, #51). **Not live** |
+| `rhca status` showing how far the checkout is behind | **On `main`** (PR #49). **Not live** |
+| `rhca verdict` | **On `main`** (PR #50). Not installed in the live checkout |
+| **Pulling `main` into the live checkout and restarting the loop** | **Open: the owner's step**, `docs/update-run-checkout.md` |
+| Decision 1: does the bar pass? | Open until close 90. The costs check can no longer fail (§5) |
+| Decision 2: does a pass with zero breakout trades count for the breakout? | Open, owner's choice |
+| Decision 3: start accepting live tranches by id, or keep declining | Open, owner's choice. Needs the pull first |
+
+## 2. Where the test stands (2026-12-08 close)
+
+| Measure | 2026-11-30 sheet (close 63) → now (close 72) |
+|---|---|
+| Closes counted | 63 → **72** of 90, since the 2026-09-28 close. **68 logged live.** Missed: 2026-11-08 to 11-10 and 2026-11-25. None missed since |
+| Paper fills (`rhca shadow`) | 16 → **20**, all long-term tranches |
+| Priced fills (audit log) | 14 → **18**. The 2 unpriced are the 2026-11-08 ETH and SOL fills |
 | Breakout fills | **0**. The short-term sleeve has never traded |
-| Split (paper) | $489.96, **−2.0%**, max drawdown 2.2% |
-| Long-term sleeve | $239.96, −4.0%, max drawdown 4.3% |
-| Breakout sleeve | $250.00, +0.0%, max drawdown 0.0% |
-| Hold benchmark | $314.14, **−37.2%**, max drawdown 39.1% |
-| Priced fills, had they been approved | 14 trades, $87.50 in, worth $79.92: **−$7.58 (−8.7%)**. The paper account made −$7.37 on the same trades |
+| Split (paper) | $489.96 (−2.0%) → **$473.42, −5.3% (−$26.58 on $500)** |
+| Split max drawdown | 2.2% → **6.5%** |
+| Long-term sleeve | $239.96 (−4.0%) → **$223.42, −10.6%**, max drawdown 12.9% |
+| Breakout sleeve | **$250.00, +0.0%**, max drawdown 0.0% |
+| Hold benchmark | $314.14 (−37.2%) → **$260.89, −47.8%**, max drawdown 51.6% |
+| Median Robinhood spread at fill | 1.885% over 14 → **1.889% over 18** (range 1.845% to 1.903%) |
+| Priced fills, had they been approved | **18 trades, $112.50 in, worth $89.88: −$22.62 (−20.1%)**. The paper account made −$22.43 on the same trades |
 
-The market is still about 37% down over the test. The split is down 2.0%
-because 82% of its paper money is still cash.
+The market fell another 17% against hold since the last sheet. The split is
+down 5.3% because 79% of its paper money is still cash (21% in coins).
 
-### The 16 paper fills
+### The 20 paper fills
 
 | Close | Coin | Amount | At close | Robinhood spread | Risk |
 |---|---|---:|---:|---:|---|
@@ -104,167 +124,113 @@ because 82% of its paper money is still cash.
 | 2026-11-22 | SOL-USD | $6.25 | 70.61 | 1.8773% | PASS |
 | 2026-11-26 | BTC-USD | $6.25 | 60495.57 | 1.8446% | PASS |
 | 2026-11-26 | XRP-USD | $6.25 | 0.9429 | 1.8468% | PASS |
-| 2026-11-29 | ETH-USD | $6.25 | 1654.54 | 1.8936% | PASS |
+| 2026-11-29 | ETH-USD | $6.25 | 1654.5 | 1.8936% | PASS |
 | 2026-11-29 | SOL-USD | $6.25 | 71.31 | 1.8899% | PASS |
+| **2026-12-03** | **BTC-USD** | $6.25 | 52752.73 | 1.8899% | PASS |
+| **2026-12-03** | **XRP-USD** | $6.25 | 0.8494 | **1.9033%** | PASS |
+| **2026-12-06** | **ETH-USD** | $6.25 | 1430.81 | 1.8911% | PASS |
+| **2026-12-06** | **SOL-USD** | $6.25 | 61.15 | 1.8746% | PASS |
 
-Paper tranches held: BTC 3/10, ETH 4/10, SOL 4/10, XRP 5/10 (16 in all).
+New since the last sheet in bold. The 12-03 XRP fill is the first above 1.9%.
+Paper tranches held: **BTC 4/10, ETH 5/10, SOL 5/10, XRP 6/10** (20 in all).
 
-## 3. Each coin's distance to its trigger lines (2026-11-29 close)
+## 3. Each coin's distance to its trigger lines (2026-12-08 close)
 
 | Coin | Close | 200-day avg (tranche line) | vs. line | Next tranche allowed | Breakout line | Rise to breakout |
 |---|---:|---:|---:|---|---:|---:|
-| BTC-USD | 59,938.80 | 71,606.24 | **−16.3%** (under) | 2026-12-03 | 77,062.90 | +28.6% |
-| ETH-USD | 1,654.54 | 2,100.04 | **−21.2%** (under) | 2026-12-06 | 2,335.45 | +41.2% |
-| SOL-USD | 71.31 | 87.5411 | **−18.5%** (under) | 2026-12-06 | 98.7525 | +38.5% |
-| XRP-USD | 0.9385 | 1.2215 | **−23.2%** (under) | 2026-12-03 | 1.2927 | +37.7% |
+| BTC-USD | 47,283.62 | 70,387.64 | **−32.8%** | 2026-12-10 | 74,571.44 | +57.7% |
+| ETH-USD | 1,428.19 | 2,071.28 | **−31.0%** | 2026-12-13 | 2,250.23 | +57.6% |
+| SOL-USD | 59.66 | 86.5302 | **−31.1%** | 2026-12-13 | 95.4573 | +60.0% |
+| XRP-USD | 0.7884 | 1.1961 | **−34.1%** | 2026-12-10 | 1.2384 | +57.1% |
 
 - **Tranche line:** every coin is under it, so only the 7-day spacing limits
-  the tranches. To stop them a coin would have to rise 19–30% (BTC +19.5%,
-  ETH +26.9%, SOL +22.8%, XRP +30.2%).
-- **Breakout line:** every coin needs a 29–41% rise. A breakout fill before
+  the tranches. To stop them a coin would have to rise 45–52%.
+- **Breakout line:** every coin needs a 57–60% rise. A breakout fill before
   2026-12-26 is very unlikely.
 - **Stop line:** none. The breakout sleeve holds nothing.
 
-If every coin stays under its line and `rhca run` records every close, the
-spacing allows 4 more tranches each for BTC and XRP (12-03, 12-10, 12-17,
-12-24) and 3 each for ETH and SOL (12-06, 12-13, 12-20) by the 2026-12-26
-close. That gives BTC 7/10, ETH 7/10, SOL 7/10 and XRP 9/10: at most 30 paper
-fills, 28 of them priced. This is a ceiling, not a forecast.
+**Ceiling by close 90.** If every coin stays under its line and `rhca run`
+records every close, the spacing allows 3 more tranches each for BTC and XRP
+(12-10, 12-17, 12-24) and 2 each for ETH and SOL (12-13, 12-20). That gives
+BTC 7/10, ETH 7/10, SOL 7/10 and XRP 9/10: **at most 30 paper fills, 28 of
+them priced.** A ceiling, not a forecast.
 
 ## 4. Closes counted
 
-- **63 of 90** at the 2026-11-29 close. Close 90 is **2026-12-26**, and
-  `rhca shadow` reads it from **2026-12-27**.
+- **72 of 90** at the 2026-12-08 close. Close 90 is **2026-12-26**, and
+  `rhca shadow` and `rhca verdict` read it from **2026-12-27**.
 - Close 180 (the single extension) is **2027-03-26**.
-  `docs/forward-test-exit-criteria.md` prints this as "≈ 2026-03-26", a typo
-  for 2027.
-- `rhca run` has now missed 4 closes: 2026-11-08 to 11-10 and 2026-11-25.
-  `rhca shadow` replays them; use its count (63), not `rhca report`'s.
+- `rhca run` has missed 4 closes in all (2026-11-08 to 11-10, 2026-11-25), and
+  none since. `rhca verdict` counts closes by date, so its count (72) matches
+  `rhca shadow`'s.
 
-## 5. Which exit-criteria branch applies
+## 5. Which exit-criteria branch applies, and the bar as it stands
 
 | Branch | Condition | Applies? |
 |---|---|---|
-| Inconclusive at 90 closes | fewer than 3 priced fills by close 90 | **No.** 14 priced fills |
+| Inconclusive at 90 closes | fewer than 3 priced fills by close 90 | **No.** 18 priced fills |
 | Closed no-trigger at 180 closes | still fewer than 3 priced fills by close 180 | **No.** It can no longer happen |
-| **Score the bar ("pass" possible)** | **3 or more priced fills** | **Yes.** The third landed on the 2026-11-12 close |
+| **Score the bar ("pass" possible)** | **3 or more priced fills** | **Yes. The 3-priced-fill floor is met** (`rhca verdict`: MET, 18 priced of 18 logged fills) |
 
-The three bar checks as they stand (all provisional until close 90):
-
-| # | Check | 2026-11-22 sheet (close 55) | Now (close 63) | Status |
+| # | Check | Close 63 (11-30 sheet) | Close 72 (now) | Status |
 |---|---|---|---|---|
-| 1 | Faithful: every logged day matches the replay | 52 of 52 | **59 of 59** | pass so far |
-| 2 | Costs: median Robinhood spread at fill ≤ 1.9% | 1.89% over 8 fills | **1.885% over 14 fills** (range 1.845% to 1.898%) | pass so far, **only 0.015 points under the limit** |
+| 1 | Faithful: every logged day matches the replay | 59 of 59 | **68 of 68** | pass so far |
+| 2 | Costs: median Robinhood spread at fill ≤ 1.9% | 1.885% over 14 | **1.889% over 18**, margin +0.011 points | pass so far, and **can no longer fail by close 90** (below) |
 | 3 | In range: breakout sleeve return ≥ −5.7%, max drawdown ≤ 10.1% | +0.0%, 0.0% | **+0.0%, 0.0%** | pass, **but vacuous**: the breakout has never traded |
 
-Two caveats the verdict still carries:
+`rhca verdict`'s overall line today is **TOO EARLY**: the bar is read at
+close 90.
 
-1. **The costs check is still close to failing.** The two 11-26 fills (1.845%,
-   1.847%) widened the margin a little, from 0.01 to 0.015 points. Up to 14
-   more priced fills can land before close 90, and every spread except those
-   two has been between 1.877% and 1.898%.
-2. **The in-range check still measures nothing.** All 14 priced fills are
-   long-term tranches. A pass is valid as the criteria are written, but it says
-   nothing about the breakout half.
+**Why the costs check is now safe.** 17 of the 18 priced spreads are at or
+under 1.9% (the highest of them 1.8981%). At most 10 more priced fills can land
+by close 90 (§3), so at most 28 in all. Even if every one of the 10 came in
+above 1.9%, the 14th and 15th values of the 28, whose average is the median,
+would both be among the 17 low ones. The worst-case median is 1.892%. The
+check can fail only if a fill lands that §3's spacing does not allow.
 
-## 6. What else the log shows (context for the decisions)
+**What can still change the verdict:** the faithful check (a logged day that
+disagrees with the replay), and a breakout trade, which would make the
+in-range check real.
 
-- **The live account has still bought nothing.** The audit log holds **1,148**
-  live proposals (2026-11-12 02:49 to 2026-11-30 02:00 UTC): BTC 368, ETH 390,
-  SOL 390. All long-term buys, all passing risk, all `proposed`. No accept, no
-  order, no fill. `rhca status` shows both live sleeves at $250.00 cash.
-- **The owner has declined 8 proposals on the dashboard:** one on 2026-10-07,
-  three on 2026-11-24, one on 2026-11-25, and three on 2026-11-30 01:53–01:54
-  UTC (BTC `56a967dca855`, ETH `02313a0657f6`, SOL `ec739afd742c`, the 01:00
-  UTC proposals). The log does not say why.
-- **XRP still has no live proposal**, though the paper account has now bought
-  5 XRP tranches. The cause is still unknown (Decision 4).
-- **The loop is up** (`rhca status`: running, kill switch released,
-  `propose_only`, 2 errors this run, the last a Robinhood quotes HTTP 502).
-  It missed another close on 2026-11-25 (Decision 4).
+## 6. What else the log shows
 
-## 7. Decisions for 2026-12-27, and what each answer changes
+- **The live account has still bought nothing.** The audit log holds **1,847**
+  live proposals through 2026-12-09 19:00 UTC (BTC 601, ETH 623, SOL 623), all
+  long-term buys, all passing risk, all `proposed`. No accept, no order, no
+  fill. `rhca verdict` counts 1,787 since the test began as of the 12-08 close:
+  1,774 never acted on, 13 declined.
+- **The owner has declined 14 proposals on the dashboard** (13 of them from
+  the test period): one on 2026-10-07, three on 11-24, one on 11-25, three on
+  11-30, and since the last sheet three on 2026-12-01 05:45–05:46 UTC and
+  three on 2026-12-03 07:13 UTC. The log does not say why.
+- **XRP still has no live proposal**, though the paper account has bought 6
+  XRP tranches. The cause is still unknown.
+- **The loop is up**, process started 2026-11-14 00:47 UTC, last cycle
+  2026-12-09 19:21 UTC. 3 errors this run, the last a dashboard sync timeout on
+  2026-12-04.
+- **The running gate still refuses fresh buys.** The installed gate compares
+  the proposal's ask with the live mid. At a 1.55–1.89% spread (the range on
+  the 2026-12-09 18:00 and 19:00 UTC proposals), a fresh buy already reads
+  0.77–0.95% drift against the 0.5% tolerance.
 
-Re-run `rhca shadow` first. Then:
+## 7. The owner's three decisions for 2026-12-27
 
-**Decision 1: Does the bar pass?**
-- *All three checks pass:* the forward test is **passed** under the criteria as
-  written. It stops being a pending signal. Nothing changes in the live
-  account, and no order follows from it.
-- *Any check fails* (most likely the costs median over 1.9%): per
-  `docs/roadmap.md` step 1, **stop approving the split's proposals** until the
-  reason is found. Decision 3 is then "keep declining".
+Before deciding: pull `main` into the live checkout and restart `rhca run`
+(`docs/update-run-checkout.md`, PR #52). Then on 12-27 run
+`rhca verdict --as-of 2026-12-26` and `rhca shadow`, and check them against the
+evidence column.
 
-**Decision 2: Does a pass with zero breakout trades count for the breakout?**
-- *Yes, take the pass as a whole:* the split is treated as proven on paper.
-- *No, pass the long-term half only:* keep the in-range check open until the
-  breakout has 3 priced fills, or until close 180 (2027-03-26). `rhca run`
-  keeps recording either way. (Editing `config/shadow.yaml` would restart the
-  test. Don't.)
+| # | Decision | Evidence as of the 2026-12-08 close | If the answer is yes | If the answer is no |
+|---|---|---|---|---|
+| 1 | **Does the bar pass?** (`rhca verdict --as-of 2026-12-26` says MET on all three checks) | 18 priced fills, floor met. Faithful 68/68. Costs median 1.889%, and it cannot exceed 1.9% by close 90 (§5). In range +0.0%/0.0%, vacuous | **Passed** under the criteria as written. It stops being a pending signal. Nothing changes in the live account and no order follows from it | Most likely cause now: a faithful-check mismatch. Per `docs/roadmap.md` step 1, **stop approving the split's proposals** until the cause is found. Decision 3 becomes "keep declining" |
+| 2 | **Does a pass with zero breakout trades count for the breakout half?** | 0 breakout fills in 72 closes. Every coin needs a 57–60% rise to trigger one. All 18 priced fills are long-term tranches | The split is treated as proven on paper, both halves | Pass the long-term half only. The in-range check stays open until the breakout has 3 priced fills or close 180 (2027-03-26). `rhca run` keeps recording either way. Do not edit `config/shadow.yaml`: that restarts the test |
+| 3 | **Start accepting live long-term tranches by id?** | Paper holds 20 tranches, live holds 0. 1,847 live proposals, none accepted, 14 declined. Had the 18 priced paper fills been approved they would be worth $89.88 on $112.50 (−20.1%). No XRP live proposals. The live checkout runs the old gate, which refuses every fresh buy | **Pull and restart first**, or every accept is refused. Then the live account starts tracking paper at $6.25 a tranche. Under the merged gate an accept fills at once if the live ask is at or below the proposal's price. If the ask has risen by up to 0.5% the gtc limit rests inside the spread until the ask comes back, or until it is cancelled by hand in the Robinhood app. While it rests, its $6.25 stays out of the sleeve's cash | The live account stays all cash and the live-vs-paper gap keeps widening (up to 30 paper tranches by close 90). The "once it trades" evidence in `docs/autonomy.md` never starts. No code change needed |
 
-**Decision 3: What to do with the live long-term proposals. The owner's
-choice; this sheet does not make it.**
+Not on the table on 12-27: promoting to unattended (`auto`) execution. A pass
+is one input to `docs/autonomy.md`'s promotion criteria, and the others are
+still unmet. Also still open but not 12-27 decisions: why the live loop
+proposes no XRP tranche, and hardening against missed closes (each its own
+task; neither changes the verdict).
 
-The precondition first: until the `rhca run` checkout is on `origin/main` and
-the loop restarted (§1.1), the old gate refuses every fresh buy, so "start
-accepting" buys nothing. The rest of this section assumes the merged gate is
-live.
-
-*The resting-order effect.* An accepted buy is sent as a `gtc` limit at the
-proposal's ask, never re-priced (CLAUDE.md). Under the merged gate it passes if
-the live ask is within 0.5% of that price either way:
-
-- **Ask unchanged or lower:** the limit is at or above the ask, so it fills at
-  once.
-- **Ask higher, by up to 0.5%:** the gate passes it, but the limit sits below
-  the current ask. Half of a ~1.9% spread is about 0.94%, so a limit at most
-  0.5% under the ask is still above the mid: it rests inside the spread as an
-  open `gtc` order until the ask comes down to it, or until it is cancelled in
-  the Robinhood app (the desk has no cancel). While it rests, its $6.25 stays
-  out of the sleeve's cash and the loop does not propose that slot again.
-- **Ask higher by more than 0.5%:** refused, "price has moved". Wait for the
-  next hourly proposal.
-
-*Today's numbers* (newest proposals, logged 2026-11-30 02:00 UTC, against the
-02:18 UTC quote; spreads now 1.873% to 1.892%):
-
-| Proposal | Coin | Limit (proposal's ask) | Ask now | Ask moved | Merged gate (ask-to-ask) | Gate running today (vs mid) | Under the merged gate |
-|---|---|---:|---:|---:|---|---|---|
-| `588a81761b0d` | BTC | 60,396.17 | 60,420.49 | **+0.040%** | passes (0.040%) | refused (0.888%) | **rests**, $24.32 under the ask |
-| `d0eb2048ade4` | ETH | 1,667.4386 | 1,666.0767 | −0.082% | passes (0.082%) | refused (1.015%) | fills at once |
-| `49a37b87e2a3` | SOL | 71.8796 | 71.8190 | −0.084% | passes (0.084%) | refused (1.019%) | fills at once |
-| none | XRP | — | 0.94190 | — | — | — | no live proposal exists |
-
-These move with every quote; PR #44 §6 re-runs them.
-
-*The options:*
-
-- **A. Start accepting tranches by id, and let a risen-ask buy rest.** The
-  live account begins to track the paper one at $6.25 a tranche. Some accepts
-  will sit open for hours or days; each one that never fills has to be
-  cancelled by hand in the Robinhood app.
-- **B. Start accepting, but only when the row's ask is at or below the
-  proposal's price.** Each accept fills at once. It costs nothing in code but
-  relies on the owner checking the live ask before each accept; the
-  dashboard's components do not show the live ask beside the proposal's price
-  today.
-- **C. Keep declining or ignoring them.** The live account stays all cash, the
-  live-vs-paper gap widens (16 paper tranches, 0 live), and the "once it
-  trades" evidence in `docs/autonomy.md` never starts.
-- **D. Re-quote at approval** (PR #44 Option C): always fills, but sends an
-  order other than the one approved, which breaks CLAUDE.md's "send that
-  payload verbatim" and "never re-price it to chase a fill". It is a code
-  change and a rule change, both the owner's to start.
-
-**Decision 4: Fix the gaps the test exposed?** (Each its own task; none changes
-the verdict.)
-- Find out why the live loop proposes no XRP tranche.
-- Harden against missed closes (now 4: 11-08 to 11-10, 11-25). Missed closes
-  leave paper fills unpriced and out of the costs check.
-
-**Not on the table:** promoting to unattended (`auto`) execution. A pass is one
-input to `docs/autonomy.md`'s promotion criteria; the others are still unmet.
-
-`docs/verdict-day-checklist-2026-12-26.md` (PR #46) still gives the order of
-steps for the day. Its §1 table, written 2026-11-27 before #44 and #45 merged,
-is history now: both are on `main`.
+`docs/verdict-day-checklist-2026-12-26.md` (PR #46) gives the order of steps
+for the day.
