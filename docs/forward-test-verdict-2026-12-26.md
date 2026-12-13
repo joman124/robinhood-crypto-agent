@@ -84,8 +84,8 @@ log (18)**. The two unpriced fills are the 2026-11-08 ETH and SOL tranches.
 | `rhca verdict` | **On `main`** (PR #50). Not installed in the live checkout |
 | **Pulling `main` into the live checkout and restarting the loop** | **Open: the owner's step**, `docs/update-run-checkout.md` |
 | Decision 1: does the bar pass? | Open until close 90. The costs check can no longer fail (§5) |
-| Decision 2: does a pass with zero breakout trades count for the breakout? | Open, owner's choice |
-| Decision 3: start accepting live tranches by id, or keep declining | Open, owner's choice. Needs the pull first |
+| Decision 2: does a pass with zero breakout trades count for the breakout? | **Decided 2026-12-13 by the owner: yes, count both halves** (§7.1) |
+| Decision 3: start accepting live tranches by id, or keep declining | **Decided 2026-12-13 by the owner: start accepting by id**, if Decision 1 passes (§7.1). The pull is done (2026-12-12) |
 
 ## 2. Where the test stands (2026-12-08 close)
 
@@ -225,6 +225,41 @@ evidence column.
 | 1 | **Does the bar pass?** (`rhca verdict --as-of 2026-12-26` says MET on all three checks) | 18 priced fills, floor met. Faithful 68/68. Costs median 1.889%, and it cannot exceed 1.9% by close 90 (§5). In range +0.0%/0.0%, vacuous | **Passed** under the criteria as written. It stops being a pending signal. Nothing changes in the live account and no order follows from it | Most likely cause now: a faithful-check mismatch. Per `docs/roadmap.md` step 1, **stop approving the split's proposals** until the cause is found. Decision 3 becomes "keep declining" |
 | 2 | **Does a pass with zero breakout trades count for the breakout half?** | 0 breakout fills in 72 closes. Every coin needs a 57–60% rise to trigger one. All 18 priced fills are long-term tranches | The split is treated as proven on paper, both halves | Pass the long-term half only. The in-range check stays open until the breakout has 3 priced fills or close 180 (2027-03-26). `rhca run` keeps recording either way. Do not edit `config/shadow.yaml`: that restarts the test |
 | 3 | **Start accepting live long-term tranches by id?** | Paper holds 20 tranches, live holds 0. 1,847 live proposals, none accepted, 14 declined. Had the 18 priced paper fills been approved they would be worth $89.88 on $112.50 (−20.1%). No XRP live proposals. The live checkout runs the old gate, which refuses every fresh buy | **Pull and restart first**, or every accept is refused. Then the live account starts tracking paper at $6.25 a tranche. Under the merged gate an accept fills at once if the live ask is at or below the proposal's price. If the ask has risen by up to 0.5% the gtc limit rests inside the spread until the ask comes back, or until it is cancelled by hand in the Robinhood app. While it rests, its $6.25 stays out of the sleeve's cash | The live account stays all cash and the live-vs-paper gap keeps widening (up to 30 paper tranches by close 90). The "once it trades" evidence in `docs/autonomy.md` never starts. No code change needed |
+
+### 7.1 The owner's answers (2026-12-13, Grid command c49 answering handoff h59)
+
+The owner answered: "Count both halves; start live tranches."
+
+- **Decision 1** is still open. It is scored on 2026-12-27 from
+  `rhca verdict --as-of 2026-12-26`. The answers below apply if it passes.
+  If any check fails, `docs/roadmap.md` step 1 overrides them: stop approving
+  the split's proposals, and Decision 3 becomes "keep declining".
+- **Decision 2: yes.** A pass with zero breakout trades counts for the
+  breakout half too. The split is treated as proven on paper, both halves,
+  and the in-range check is not held open to close 180.
+- **Decision 3: start accepting live long-term tranches by id** (the "yes"
+  column above). The precondition is met: the owner pulled `main` into the
+  live checkout and restarted `rhca run` on 2026-12-12, and `rhca status`
+  reads `drift gate : installed _check_drift compares ask-to-ask`.
+
+What this does and does not change:
+
+- **Every accept is still the owner's**, one proposal at a time, by typing
+  its id on the dashboard. No agent accepts, approves or places an order, and
+  unattended (`auto`) execution stays off the table.
+- Accept the **newest row per coin, within the hour it was logged**. The desk
+  refuses an id that is superseded or more than 75 minutes old.
+- An accept fills at once if the live ask is at or below the proposal's
+  price. If the ask has risen by up to 0.5%, the `gtc` limit rests until the
+  ask comes back or it is cancelled by hand in the Robinhood app; its $6.25
+  stays out of the sleeve's cash while it rests. Past 0.5% it is refused
+  ("price has moved"): wait for the next hourly proposal. Never widen the
+  tolerance.
+- Accepts reach Robinhood only while `rhca run` is up, because the desk runs
+  inside it. Check that `rhca status` says the pipeline is running before
+  accepting.
+- XRP still has no live proposal, so the live account cannot buy XRP
+  tranches until that is fixed (its own task; it does not block the others).
 
 Not on the table on 12-27: promoting to unattended (`auto`) execution. A pass
 is one input to `docs/autonomy.md`'s promotion criteria, and the others are

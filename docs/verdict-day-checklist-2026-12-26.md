@@ -28,9 +28,9 @@ For task t289. This is read-only: no PR was merged, no order was placed, no Robi
 
 **What you decide, in this order**
 1. [ ] **Decision 1: does the bar pass?** Watch the costs median against the 1.9% limit. If any check fails, stop approving the split's proposals. Decision 3 is then "keep declining", and #45 can wait.
-2. [ ] **Decision 2: does a pass with zero breakout trades count for the breakout?**
+2. [x] **Decision 2: does a pass with zero breakout trades count for the breakout?** Decided 2026-12-13 by the owner: yes, count both halves (verdict sheet §7.1).
 3. [ ] **Drift gate: Option A, B or C** (#44 §5). If you choose B, confirm two things in writing on #45. First, that measuring a buy against the ask (and a sell against the bid) corrects the measure and does not widen the 0.5% tolerance. Second, that the `rhca approve` stale-id fix ships in the same PR. Then merge #45.
-4. [ ] **Decision 3: start accepting tranches by id, or keep declining.** Under Option A, choosing "accept" changes nothing in practice, because the gate refuses every fresh buy at a ~1.9% spread. Record that if you choose it.
+4. [x] **Decision 3: start accepting tranches by id, or keep declining.** Decided 2026-12-13 by the owner: start accepting by id, if Decision 1 passes (verdict sheet §7.1). Option B (ask-to-ask) is on `main` and in the live checkout since the 2026-12-12 pull, so accepts can fill.
 5. [ ] **Decision 4, plus #45's "Not in this PR" list:** the missing XRP tranche, the missed closes, `rhca approve` using a cached quote past 90 seconds, and `rhca approve` not checking the split's book, the daily cap or the dashboard's declines. Each becomes its own task. None of them blocks the verdict.
 
 **What is retested first: after #45 merges, before any real accept**
