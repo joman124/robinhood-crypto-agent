@@ -167,6 +167,11 @@ rhca report
 # per criterion (docs/forward-test-exit-criteria.md). Decides nothing.
 rhca verdict --as-of 2026-12-26
 
+# Each live order beside the paper fill for the same signal, read from the log:
+# ask when proposed, price filled, the gap, orders still resting, and the paper
+# buys you did not take. Places nothing, asks Robinhood nothing.
+rhca live-check
+
 # The Time Machine: a breakout entry's odds, replayed on the coin's own past
 # days beside the rule's real record on it; or the forward test's odds of its
 # 3 priced fills (docs/timemachine.md). Never proposes.

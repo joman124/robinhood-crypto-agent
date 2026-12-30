@@ -42,6 +42,7 @@ from . import candidate_backtest as candidates_bt
 from . import checkout as checkout_mod
 from . import dashboard as dashboard_mod
 from . import files as files_mod
+from . import live_check as live_check_mod
 from . import portfolio_backtest as portfolio_mod
 from . import push as push_mod
 from . import reports
@@ -1610,6 +1611,13 @@ def cmd_verdict(args: argparse.Namespace) -> int:
     return EXIT_OK
 
 
+def cmd_live_check(args: argparse.Namespace) -> int:
+    """Each live order beside its paper twin, read from the log -- no network, no writes."""
+    config = load_config(args.config_dir, data_dir=args.data_dir)
+    print(live_check_mod.render(config, AuditLog(config.audit_path)))
+    return EXIT_OK
+
+
 def cmd_timemachine(args: argparse.Namespace) -> int:
     """A breakout entry's odds, or the forward test's, replayed on past days."""
     config = load_config(args.config_dir, data_dir=args.data_dir)
@@ -1845,6 +1853,13 @@ def build_parser() -> argparse.ArgumentParser:
         help="the last close to count, YYYY-MM-DD (default: the last UTC close)",
     )
     verdict.set_defaults(func=cmd_verdict)
+
+    live_check = sub.add_parser(
+        "live-check",
+        help="each live fill beside the paper fill for the same signal "
+        "(read-only, no price fetch, no broker)",
+    )
+    live_check.set_defaults(func=cmd_live_check)
 
     machine = sub.add_parser(
         "timemachine",
