@@ -14,7 +14,8 @@
 > - **Two live orders have been resting since 2026-12-18 (ETH and SOL).** While
 >   they rest, only BTC can take a new accept. See V.3.
 
-Measured 2026-12-30, 07:21 to 07:23 UTC (t503). Sections V.1 to V.4 are the
+Measured 2026-12-30, 07:21 to 07:23 UTC (t503,
+[PR #58](https://github.com/joman124/robinhood-crypto-agent/pull/58)). Sections V.1 to V.4 are the
 result. Sections 0 to 7 below them are the preparation sheet as of the
 2026-12-08 close, kept as the record.
 
