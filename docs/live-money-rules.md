@@ -1,7 +1,9 @@
 # Live-money rules: pause, continue, add
 
-**Draft for the owner. The limits are blank on purpose, and nothing here is in
-force until you fill them in.** Measured 2027-01-02, 02:35 UTC, through the
+**Decided by the owner, 2027-01-02 (c106): the limits stay blank, and the owner
+decides case by case until the 2027-03-27 review.** So no limit in §3 is in
+force, and no agent should fill one in or treat an example as one. The stops in
+§1 still apply. Measured 2027-01-02, 02:35 UTC, through the
 2027-01-01 close (close 96). It recommends no amount and forecasts no price.
 Starting live tranches is settled (c49) and not reopened here.
 
@@ -42,6 +44,9 @@ check (`roadmap.md`, Next, step 1), and mismatched or unexplained orders
 
 ## 3. Your limits
 
+**Left blank by decision (c106).** Until the review, use the table as what to
+look at when you decide, not as a stop.
+
 The two examples show what a choice would have done on the log. They are not
 suggestions. "Paper" is the $250 long-term half of the forward test.
 
@@ -79,6 +84,10 @@ Reading the figures:
 
 ## 4. What to do when a limit is hit
 
+With A to E blank, those rows cannot trigger by themselves; they are the
+suggested action if you judge that one has gone too far. The last row needs no
+limit: that stop is already written in `after-first-accept.md` §6.
+
 | Hit | Do | Why |
 |---|---|---|
 | **A** or **B** | **Stop accepting**, then review | Nothing is broken. Not accepting is enough; no order goes out without you |
@@ -100,7 +109,7 @@ Adding money means raising `split_capital`, a config change only you start.
 A deposit alone does not change what the split buys. `split_capital` has no
 hard ceiling in code, and raising it makes each later tranche bigger.
 
-Suggested conditions; strike or change any:
+Suggested conditions, not in force. The two blanks here stay open too (c106):
 
 - [ ] No limit in §3 is currently hit, and every hit since the last review has a
       written cause.
@@ -123,8 +132,9 @@ Suggested conditions; strike or change any:
 
 ## 6. Review date
 
-**Proposed: 2027-03-27**, when the 180th close (2027-03-26) can be read.
-Your date: **______**. Review sooner if a limit is hit. Paper's long-term half
+**2027-03-27, set by the owner (c106)**, when the 180th close (2027-03-26) can
+be read. Decide then whether to set A to E and the two §5 blanks or keep
+deciding case by case. You can set any of them sooner. Paper's long-term half
 has 6 buys left and could finish by the 2027-01-14 close. After that, its buys
 add no new price evidence.
 
