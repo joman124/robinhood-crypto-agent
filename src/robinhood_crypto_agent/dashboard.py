@@ -14,6 +14,9 @@ Account numbers, buying power, portfolio value, position sizes and order ids. Th
 those suggestions were any good. It does not need to know how much money is
 behind them, and a dashboard that never receives that data cannot leak it.
 
+An order still open is the exception: its limit, size and fill are sent, so an
+approved order that never filled is seen. Its order id is not.
+
 The split's realized P&L per symbol is sent, as today's realized P&L already
 is: it is how the split is measured. What it holds, and what that cost, is not.
 
@@ -34,10 +37,11 @@ from .audit import KIND_EXECUTION, KIND_NOTE, KIND_PROPOSAL, AuditLog
 from .config import AgentConfig
 from .decisions import Decision, decision_from_dict
 from .errors import AgentError
-from .execution.desk import MAX_PROPOSAL_AGE, slot_of
+from .execution.desk import MAX_PROPOSAL_AGE, check_book, slot_of
 from .execution.kill_switch import KillSwitch
 from .files import read_json
 from .ledger import STRATEGY_SPLIT, split_book
+from .live_check import live_orders
 from .models import ProposalStatus, Quote, Side, parse_timestamp, utcnow
 from .numeric import abs_pct_drift, format_decimal, round_money, to_decimal
 from .outcomes import (
@@ -48,6 +52,7 @@ from .outcomes import (
     group_by,
     outcome_from_proposal_record,
 )
+from .serde import proposal_from_dict
 from .store import PriceStore
 from .symbols import canonical
 
@@ -200,7 +205,7 @@ def build_payload(
         passed = bool(record.get("risk_passed")) and (
             record.get("status", ProposalStatus.PROPOSED.value) == ProposalStatus.PROPOSED.value
         )
-        row["blocker"] = _desk_blocker(record, newest, now) if passed else None
+        row["blocker"] = _desk_blocker(config, audit, record, newest, now) if passed else None
         row["actionable"] = passed and row["blocker"] is None
         proposals.append(row)
 
@@ -234,6 +239,7 @@ def build_payload(
             "realized_pnl": str(round_money(activity.realized_pnl)),
             "proposals": activity.proposal_count,
         },
+        "open_orders": _open_orders(audit, records, quotes),
         "split_realized_pnl": _split_realized_pnl(config, audit),
         "limits": {
             "price_drift_tolerance_pct": str(config.risk.price_drift_tolerance_pct),
@@ -263,8 +269,51 @@ def _forward_test(config: AgentConfig) -> dict[str, Any] | None:
     return {field: snap.get(field) for field in FORWARD_TEST_FIELDS}
 
 
+def _open_orders(
+    audit: AuditLog, proposals: Sequence[dict[str, Any]], quotes: dict[str, Quote]
+) -> dict[str, Any]:
+    """Every order the log has as sent and not ended, oldest first, and when
+    any order's status was last logged. From the log, never from Robinhood."""
+    orders = live_orders(audit, {str(p.get("proposal_id")): p for p in proposals})
+    rows = []
+    for order in orders:
+        if not order.resting:
+            continue
+        quote = quotes.get(canonical(order.symbol))
+        # What the order waits on: the ask for a buy, the bid for a sell.
+        price = quote.price_for(Side(order.side)) if quote else None
+        rows.append(
+            {
+                "proposal_id": order.proposal_id,
+                "symbol": order.symbol,
+                "side": order.side,
+                "sleeve": order.signal[1] if order.signal else None,
+                "state": order.state,
+                "limit_price": format_decimal(order.limit) if order.limit else None,
+                "quantity": format_decimal(order.requested),
+                "filled_quantity": format_decimal(order.filled),
+                "sent_at": order.sent_at,
+                "status_at": order.status_at,
+                "quote_price": format_decimal(price) if price else None,
+                "quoted_at": quote.observed_at.isoformat() if quote else None,
+                # Below zero: the limit is under that price.
+                "gap_pct": str(round_money((order.limit / price - 1) * 100, 2))
+                if order.limit and price
+                else None,
+            }
+        )
+    return {
+        "last_status_at": max((o.status_at for o in orders), default=None),
+        "orders": rows,
+    }
+
+
 def _desk_blocker(
-    record: dict[str, Any], newest: dict[Any, Any], now: datetime
+    config: AgentConfig,
+    audit: AuditLog,
+    record: dict[str, Any],
+    newest: dict[Any, Any],
+    now: datetime,
 ) -> str | None:
     """Why the order desk would refuse an accept of this passing proposal, or
     ``None``. The desk re-checks all of it; this keeps the button honest."""
@@ -279,6 +328,14 @@ def _desk_blocker(
         return "No time recorded, so its age cannot be checked."
     if age > MAX_PROPOSAL_AGE:
         return "Over an hour old: the split re-proposes a trade each hour while it still wants it."
+    try:
+        check_book(config, audit, record, proposal_from_dict(record["proposal"]))
+    except (AgentError, KeyError, TypeError, ValueError) as exc:  # what the desk catches
+        # The book's other refusals quote a sleeve's cash or holdings, which
+        # the dashboard never receives.
+        if str(exc).endswith("sleeve is working"):
+            return f"The order desk would refuse this: {exc}."
+        return "The order desk would refuse this: the split's books do not allow it. See rhca status."
     return None
 
 

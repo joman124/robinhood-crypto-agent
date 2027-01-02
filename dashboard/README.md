@@ -78,7 +78,8 @@ Two consequences worth stating plainly:
   pass/fail verdict with no text, System 2's written rationale never arrives,
   and neither does the text of the loop's last error. The split sends its
   realized P&L per pair, as today's realized P&L already is, but not what it
-  holds or what that cost.
+  holds or what that cost. An order still open is sent with its limit, size and
+  fill, so one that never filled is seen on the command center.
 
 ## Deploying to Vercel
 

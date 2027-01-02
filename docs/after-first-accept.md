@@ -74,20 +74,29 @@ While an order rests:
 
 - its unfilled dollars ($6.25 for a first tranche) stay out of the long-term
   sleeve's cash and count toward the day's $200 notional cap as "working";
-- the split does not propose that coin's long-term tranche again, and an
-  accept for it is refused with `an order for <coin> in the long-term sleeve
-  is working`;
+- the split **does** propose that coin's long-term tranche again. Once a week
+  has passed since the daily close the resting order was decided on, it logs a
+  fresh proposal every hour while the coin's last daily close is under its
+  200-day average. Each can read `proposed` with every risk rule passed
+  (`strategy/split.py` checks for an open buy only on breakout entries);
+- none of those can be placed: the desk refuses an accept with `an order for
+  <coin> in the long-term sleeve is working` until the order ends. The
+  dashboard gives the same reason and offers no Accept (§5). Other coins are
+  not blocked by it, except through the cash and the cap above;
 - it can still fill at any time, today or days from now. `gtc` does not
   expire.
 
-**Where to see it.** `rhca status` says `a buy is open`. The dashboard's
-proposal detail shows it too (§5). The Robinhood app lists it under the
-coin's open orders, in the main crypto account.
+**Where to see it.** `rhca status` says `a buy is open`. The dashboard's Open
+orders card shows its limit, how far that is from the latest saved ask, what
+has filled and how long ago it was sent (§5). The Robinhood app lists it under
+the coin's open orders, in the main crypto account.
 
 **When it is stale.** The code sets no time limit, so this is your call. A
-plain rule that fits how the split works: the loop re-logs the trade each
-hour, so if the order has not filled by the time you would look at the next
-hourly proposal, cancel it and decide again from the fresh row.
+plain rule: if the order has not filled within an hour or so, and the card
+shows its limit well below the ask, it is waiting for the price to come back.
+Cancel it if you would not place it again at that limit today. Waiting for a
+fresh proposal does not help by itself: while the order is open, no fresh row
+for that coin's long-term sleeve can be accepted.
 
 **How to cancel.** Only in the Robinhood app: open the coin, open the pending
 order, cancel it. Nothing in this repo cancels an order, on purpose
@@ -99,8 +108,8 @@ they reach the Agentic account, not the account the split trades.
 and pushes `Order canceled` with `buy <coin>: <qty> filled for $<amount>`
 (zero if nothing filled). Any part that filled before the cancel stays booked
 as bought. `rhca status` then drops `a buy is open`, the held dollars return
-to the sleeve's cash, and the next hourly proposal for that coin can be
-accepted through `docs/first-live-tranche.md` §1 to §3.
+to the sleeve's cash, and the next proposal for that coin can be accepted
+through `docs/first-live-tranche.md` §1 to §3.
 
 ## 4. `rhca record-execution`: not for a dashboard accept
 
@@ -147,12 +156,22 @@ is there after all *and has already filled*, so it cannot be canceled. Then:
   - **Tranches**: this counts execution *records*, not orders. One order
     that fills reads 2 or 3 here (the send, the answer, the fill). It does
     not mean two orders went out.
-- **The dashboard has no "order is open" blocker.** Its Accept blockers cover
-  a superseded row, a row over an hour old, the kill switch and drift
+- **The Open orders card**, on the command center: each order sent and not
+  ended, from the audit log. `Last status` is when the log last recorded a
+  change to that order. The desk reads an order back every minute but logs
+  only changes, so an old time on a resting order is normal. The card can lag
+  Robinhood, and shows nothing that happened while `rhca run` was down.
+- **A working order blocks Accept.** A row for the same coin and sleeve reads
+  `The order desk would refuse this: an order for <coin> in the long-term
+  sleeve is working.` The other blockers are the sleeve's cash and holdings, a
+  superseded row, a row over an hour old, the kill switch and drift
   (`dashboard.py` `_desk_blocker`, `dashboard/lib/format.ts` `acceptBlocker`).
-  If a row for the same coin still offers Accept while the order rests, the
-  desk refuses it as in §3. That coin's older rows age out with "Over an hour
-  old".
+  The desk checks again at send time, and also refuses a buy past the daily
+  cap, which the dashboard does not show as a blocker.
+- **Both need the run checkout updated.** They come from `rhca run`, so they
+  appear only after it is pulled and restarted (`docs/update-run-checkout.md`).
+  Until then the card reads `Not synced` and a row may still offer an Accept
+  that the desk refuses as in §3.
 - **The kill-switch badge** in the top bar reads `Armed` in normal running
   and `Halted`, with a red banner, when the switch is engaged.
 
