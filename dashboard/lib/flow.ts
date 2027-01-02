@@ -41,7 +41,7 @@ export const FATES: Record<Fate, { label: string; short: string; glyph: string; 
     label: "Held back",
     short: "Held",
     glyph: "◇",
-    help: "Cleared risk, but the retired System 1 pipeline never offered it.",
+    help: "Cleared risk, but cannot be accepted. Open it to see why.",
   },
 };
 

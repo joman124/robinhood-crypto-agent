@@ -62,6 +62,10 @@ def proposal(proposal_id="abc123def456", *, passed=True, when=None):
         ),
         risk=RiskDecision([RiskFinding("spread", passed, "because")]),
         status=ProposalStatus.PROPOSED if passed else ProposalStatus.REJECTED_BY_RISK,
+        # The order desk refuses a split proposal without it (``ledger.split_info``).
+        sizing_detail={
+            "split": {"sleeve": "short-term", "rule": "entry", "day": "2026-05-01T00:00:00+00:00"}
+        },
     )
 
 

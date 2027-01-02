@@ -57,7 +57,7 @@ class LiveOrder:
     symbol: str
     side: str
     requested: Decimal
-    sent_on: str
+    sent_at: str
     #: The ask when proposed (the bid, for a sell); ``None`` if not in the log.
     proposed: Decimal | None
     signal: Signal | None
@@ -67,6 +67,15 @@ class LiveOrder:
     records: int = 0
     #: Robinhood's average over the whole order, from the latest fill record.
     average: Decimal | None = None
+    #: The limit price sent; ``None`` for a market order, or if not in the log.
+    limit: Decimal | None = None
+    #: When the latest record was logged. The desk logs changes only, so this
+    #: is when the state or the fill last changed, not when it was last read.
+    status_at: str = ""
+
+    @property
+    def sent_on(self) -> str:
+        return self.sent_at[:10]
 
     @property
     def resting(self) -> bool:
@@ -121,11 +130,13 @@ def live_orders(audit: AuditLog, proposals: Mapping[str, Mapping[str, Any]]) -> 
                 symbol=str(record.get("symbol", "")),
                 side=str(record.get("side", "")),
                 requested=to_decimal(record.get("requested_quantity") or 0),
-                sent_on=str(record.get("recorded_at", ""))[:10],
+                sent_at=str(record.get("recorded_at", "")),
                 proposed=opt_decimal(proposal.get("reference_price")),
                 signal=_signal(proposal),
             )
         order.state = str(record.get("state", "")).lower()
+        order.status_at = str(record.get("recorded_at", ""))
+        order.limit = order.limit or _limit(record.get("raw_response"))
         filled = to_decimal(record.get("filled_quantity") or 0, field="filled_quantity")
         if order.state in DEAD_STATES or filled <= ZERO:
             continue
@@ -139,6 +150,18 @@ def live_orders(audit: AuditLog, proposals: Mapping[str, Mapping[str, Any]]) -> 
 def _average(raw: Any) -> Decimal | None:
     try:
         return opt_decimal(raw.get("average_price")) if isinstance(raw, dict) else None
+    except AgentError:
+        return None
+
+
+def _limit(raw: Any) -> Decimal | None:
+    """The limit in the request the desk sent, or in Robinhood's answer."""
+    if not isinstance(raw, dict):
+        return None
+    order = raw.get("request") if isinstance(raw.get("request"), dict) else raw
+    terms = order.get("limit_order_config")
+    try:
+        return opt_decimal(terms.get("limit_price")) if isinstance(terms, dict) else None
     except AgentError:
         return None
 

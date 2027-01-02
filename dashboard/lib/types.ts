@@ -77,7 +77,7 @@ export interface Proposal {
   proposed_at: string | null;
   /** False when the risk engine blocked it — such a proposal has no Accept. */
   actionable: boolean;
-  /** Why the order desk would refuse a passing proposal (superseded, too old). */
+  /** Why the order desk would refuse a passing proposal (superseded, too old, an order working). */
   blocker?: string | null;
   /** Always null for a split or ladder proposal: both are measured on P&L, not hit rate. */
   outcome: Outcome | null;
@@ -133,6 +133,27 @@ export interface Stats {
   average_move_pct: string | null;
   best_move_pct: string | null;
   worst_move_pct: string | null;
+}
+
+/** An order the audit log has as sent and not ended. */
+export interface OpenOrder {
+  proposal_id: string;
+  symbol: string;
+  side: Side;
+  sleeve: string | null;
+  state: string;
+  /** null for a market order. */
+  limit_price: string | null;
+  quantity: string;
+  filled_quantity: string;
+  sent_at: string;
+  /** When its state or fill last changed in the log, not when it was last read. */
+  status_at: string;
+  /** The latest saved ask for a buy, bid for a sell; null with no quote. */
+  quote_price: string | null;
+  quoted_at: string | null;
+  /** The limit against that price, %: below zero when the limit is under it. */
+  gap_pct: string | null;
 }
 
 /** A forward-test account, in paper dollars sized by config/shadow.yaml. */
@@ -226,6 +247,8 @@ export interface Payload {
   split_realized_pnl?: Record<string, string>;
   /** The retired ladder's, on payloads pushed between 2026-09-27 and 2026-09-28. */
   ladder_realized_pnl?: Record<string, string>;
+  /** Absent until the run checkout has t567's code. */
+  open_orders?: { last_status_at: string | null; orders: OpenOrder[] };
   limits?: { price_drift_tolerance_pct: string };
   market?: Record<string, { mark: string; observed_at: string }>;
   kill_switch?: { engaged: boolean; reason: string | null; engaged_at: string | null };
